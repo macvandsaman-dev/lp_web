@@ -17,29 +17,27 @@ _Last updated: 2026-03 — high-level engineering / product view._
 - Defensive API choices: timeouts, optional baseline mode, lazy imports for deploy, complement risk scores when eval shows inverted ranking.
 - Walk-forward evaluation script (`evaluate_model.py`) for barrier models.
 
-## Weaknesses & risks (priority)
+## Weaknesses & mitigations (updated)
 
-### High
+### Addressed in code (lp-api)
 
-1. **Barrier labels use daily close only** — Real LP ranges are touched on **intraday** highs/lows; model **underestimates** touch risk vs production.
-2. **ML OOS metrics** (Brier vs baseline, AUC &lt; 0.5 on small samples) — Barrier model is **weak** on published eval; treat `p` as **rough** or use **baseline** in production until metrics improve.
-3. **Single-threaded CPU** on small Render instances — `/recommend` + concurrent `/scan`/`/calibration` can **starve** each other; UI now loads heavy endpoints **on demand** only.
+| Issue | Mitigation |
+|-------|------------|
+| Close-only barriers | Default **`BARRIER_LABEL_MODE=ohlc`**: labels & realized touches use daily **Low/High** where available. |
+| Weak calibrated `p` | **`PROB_SHRINK_TO_BASELINE`** (default 0.35) blends model output with training prevalence. |
+| No rate limiting | In-memory **per-IP** limit on heavy routes (`RATE_LIMIT_*` env). Disable with `RATE_LIMIT_ENABLED=0`. |
+| CORS for prod | **`CORS_ALLOW_ORIGINS`** (comma-separated). |
 
-### Medium
+### Remaining risks
 
-4. **`prob_mode=auto` → `baseline`** on public API — Stability tradeoff; **gate** is not computed inside that `/recommend` path; use **`GET /gate`** or **`prob_mode=model`** when testing.
-5. **CORS** — Defaults to localhost; production frontends must set **`CORS_ALLOW_ORIGINS`** on the API (comma-separated), e.g. `https://your-app.vercel.app`.
-6. **Hybrid score** depends on **risk / complement** semantics — If calibration drifts, ranking can shift; monitor with offline metrics.
-7. **No auth / rate limits** on public API — Abuse or scraping could spike cost; add API keys or edge rate limits if exposed broadly.
-
-### Lower
-
-8. **Pool APR from 24h volume** — Rough; not a full AMM fee model.
-9. **Block bootstrap** for paths — Simplified dependence structure vs full GARCH/regime models.
-10. **Frontend state** — Gate/calibration loaded manually; no persistence across sessions.
+1. **ML still limited** — Features + HGB are not magic; run `evaluate_model.py` periodically; AUC can stay &lt; 0.5 on small OOS.
+2. **Daily bars** — OHLC is better than Close-only, but still not tick-level liquidity.
+3. **`prob_mode=auto` → `baseline`** on public `/recommend` — Intentional for stability; use **`GET /gate`** or **`prob_mode=model`** for tests.
+4. **Monte Carlo** — Block bootstrap is simplified vs regime-switching vol.
+5. **Pool APR** — Still estimated from 24h volume, not on-chain fees only.
 
 ## Suggested roadmap
 
-- Short term: keep **heavy calls on demand**; set **CORS** for prod; monitor **`/health`** and p95 latency.
-- Medium: **intraday** or **wider effective barriers** for labels; **shrink** ML toward baseline when `n` is small.
-- Long: **job queue** for heavy endpoints; **authenticated** tier with higher `N_paths` caps.
+- Short term: set **CORS** + optional **rate limits** on Render; monitor 429s.
+- Medium: improve **features** and model; optional **API key** tier for higher `N_paths`.
+- Long: **async jobs** for `/scan` / large backtests.

@@ -24,6 +24,14 @@ function fmtPct(x: any) {
   return ((n - 1) * 100).toFixed(2) + "%";
 }
 
+/** Probability or score in [0, 1] shown as percent */
+function fmt01(x: any) {
+  if (x === null || x === undefined) return "-";
+  const n = Number(x);
+  if (!isFinite(n)) return "-";
+  return (n * 100).toFixed(1) + "%";
+}
+
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-neutral-200 p-4">
@@ -85,6 +93,10 @@ export default function Home() {
       });
       const j = await apiGet(`/recommend?${q.toString()}`);
       setData(j);
+      setGateOverride(null);
+      setCalReport(null);
+      setScanData(null);
+      setErrHeavy("");
     } catch (e: any) {
       setErr(e?.message || "Unknown error");
       setData(null);
@@ -295,7 +307,7 @@ export default function Home() {
 
         {data && (
           <>
-          <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
             <Card title="Recommended Range">
               <div className="text-sm text-neutral-600">Spot</div>
               <div className="text-xl font-semibold">{fmt(spot)}</div>
@@ -321,6 +333,40 @@ export default function Home() {
               <KPI label="Worst 5%" value={fmtPct(data.lp_metrics?.Worst_5pct)} />
               <KPI label="Median" value={fmtPct(data.lp_metrics?.Median_net)} />
               <KPI label="E[rebalances/week]" value={fmt(data.lp_metrics?.E_rebalances)} />
+            </Card>
+
+            <Card title="Barrier model (API)">
+              {data.predicted_barrier_probs && (
+                <>
+                  <KPI label="P(touch down)" value={fmt01(data.predicted_barrier_probs.p_touch_down)} />
+                  <KPI label="P(touch up)" value={fmt01(data.predicted_barrier_probs.p_touch_up)} />
+                  <KPI label="risk_touch down" value={fmt01(data.predicted_barrier_probs.risk_touch_down)} />
+                  <KPI label="risk_touch up" value={fmt01(data.predicted_barrier_probs.risk_touch_up)} />
+                  {data.predicted_barrier_probs.risk_note && (
+                    <p className="text-xs text-neutral-500 mt-2 leading-snug">{data.predicted_barrier_probs.risk_note}</p>
+                  )}
+                </>
+              )}
+              {data.debug?.barrier_settings && (
+                <div className="mt-3 pt-3 border-t border-neutral-100 text-xs text-neutral-600 space-y-1">
+                  <div>
+                    <span className="text-neutral-500">label_mode:</span>{" "}
+                    <code className="bg-neutral-100 px-1 rounded">{String(data.debug.barrier_settings.label_mode)}</code>
+                  </div>
+                  <div>
+                    <span className="text-neutral-500">prob_shrink_to_baseline:</span>{" "}
+                    <code className="bg-neutral-100 px-1 rounded">
+                      {String(data.debug.barrier_settings.prob_shrink_to_baseline)}
+                    </code>
+                  </div>
+                </div>
+              )}
+              {data.debug?.hybrid_penalty && (
+                <div className="mt-2 text-xs text-neutral-600">
+                  <span className="text-neutral-500">Hybrid penalty uses complement risk:</span>{" "}
+                  <strong>{data.debug.hybrid_penalty.uses_complement_risk_for_lambda ? "yes" : "no"}</strong>
+                </div>
+              )}
             </Card>
 
             <Card title="Model Gate (No-BS)">
